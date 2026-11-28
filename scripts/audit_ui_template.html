@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Klarbuch ticket audit</title>
+<style>
+:root{
+  --bg:#f6f5f2; --panel:#ffffff; --ink:#1d2321; --muted:#667069; --line:#e2e0da;
+  --ok:#1f7a55; --ok-bg:#e3f3ec; --bad:#b4412f; --bad-bg:#f9e6e2; --unk:#6b7280; --unk-bg:#ecebe7;
+  --accent:#0f6b5c; --chip:#efeee9;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#141816; --panel:#1c211f; --ink:#e8ece9; --muted:#9aa59f; --line:#2c3330;
+    --ok:#5fc79a; --ok-bg:#183228; --bad:#ec8b78; --bad-bg:#3a1f1a; --unk:#9ca3af; --unk-bg:#262b29;
+    --accent:#58c0ae; --chip:#262c29; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#141816; --panel:#1c211f; --ink:#e8ece9; --muted:#9aa59f; --line:#2c3330;
+  --ok:#5fc79a; --ok-bg:#183228; --bad:#ec8b78; --bad-bg:#3a1f1a; --unk:#9ca3af; --unk-bg:#262b29;
+  --accent:#58c0ae; --chip:#262c29; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1280px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--muted);max-width:70ch}
+button,select,input{font:inherit;color:inherit}
+.btn{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi .n{font-size:30px;font-weight:650;letter-spacing:-.02em;line-height:1.1}
+.kpi .l{color:var(--muted);font-size:13px}
+.kpi.ok .n{color:var(--ok)} .kpi.bad .n{color:var(--bad)} .kpi.unk .n{color:var(--unk)}
+h2{font-size:15px;margin:0 0 10px}
+.fam{display:grid;grid-template-columns:170px 1fr 120px;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line);cursor:pointer}
+.fam:first-of-type{border-top:0}
+.fam:hover .name{text-decoration:underline}
+.fam .name{font-weight:550}
+.bar{display:flex;height:16px;border-radius:5px;overflow:hidden;background:var(--unk-bg)}
+.bar i{display:block;height:100%}
+.bar .c{background:var(--ok)} .bar .w{background:var(--bad)} .bar .u{background:var(--unk);opacity:.45}
+.nums{font-variant-numeric:tabular-nums;color:var(--muted);text-align:right;font-size:12.5px;white-space:nowrap}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12.5px;margin:2px 0 8px}
+.legend b{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.note{border-left:3px solid var(--accent);padding:8px 12px;background:var(--panel);border-radius:0 8px 8px 0;margin:0 0 16px;color:var(--muted)}
+.note b{color:var(--ink)}
+.layout{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:900px){.layout{grid-template-columns:1fr}.fam{grid-template-columns:120px 1fr 90px}}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.filters select,.filters input{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.filters input{flex:1;min-width:150px}
+.list{padding:0;max-height:640px;overflow:auto}
+.row{display:grid;grid-template-columns:86px 1fr auto;gap:10px;padding:9px 14px;border-top:1px solid var(--line);cursor:pointer;align-items:center}
+.row:first-child{border-top:0}
+.row:hover,.row.sel{background:var(--chip)}
+.row .id{font:12px ui-monospace,Menlo,monospace;color:var(--muted)}
+.row .s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .f{color:var(--muted);font-size:12px}
+.pill{font-size:11.5px;font-weight:600;border-radius:99px;padding:2px 9px;white-space:nowrap}
+.pill.CORRECT{background:var(--ok-bg);color:var(--ok)} .pill.WRONG{background:var(--bad-bg);color:var(--bad)} .pill.UNVERIFIABLE{background:var(--unk-bg);color:var(--unk)}
+.pager{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
+.detail{padding:16px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+.detail h3{margin:0 0 4px;font-size:16px}
+.meta{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}
+.chip{background:var(--chip);border-radius:6px;padding:2px 8px;font-size:12px;color:var(--muted)}
+.msg{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:8px 0;white-space:pre-wrap;word-break:break-word}
+.msg.agent{background:var(--chip)} .msg .who{font-size:11.5px;color:var(--muted);margin-bottom:2px}
+.ev{margin:6px 0;padding:6px 10px;border-radius:8px;font-size:13px}
+.ev.ok{background:var(--ok-bg);color:var(--ok)} .ev.bad{background:var(--bad-bg);color:var(--bad)}
+.empty{color:var(--muted);padding:30px 10px;text-align:center}
+.how{color:var(--muted);font-size:13px;margin-top:10px}
+
+.tabs{display:flex;gap:6px;margin:0 0 16px;border-bottom:1px solid var(--line)}
+.tab{background:none;border:0;border-bottom:2px solid transparent;padding:8px 14px;cursor:pointer;color:var(--muted);font-weight:550}
+.tab.on{color:var(--ink);border-bottom-color:var(--accent)}
+.pill.cat_ok{background:var(--ok-bg);color:var(--ok)} .pill.cat_bad{background:var(--bad-bg);color:var(--bad)} .pill.cat_neutral{background:var(--unk-bg);color:var(--unk)}
+.cm{border-collapse:collapse;width:100%;max-width:520px} .cm th,.cm td{border:1px solid var(--line);padding:7px 10px;text-align:center} .cm th{color:var(--muted);font-weight:550;background:var(--chip)}
+.cm td.good{background:var(--ok-bg);color:var(--ok);font-weight:650} .cm td.badc{background:var(--bad-bg);color:var(--bad);font-weight:650}
+.efam{display:grid;grid-template-columns:170px repeat(5,minmax(60px,1fr));gap:8px;padding:6px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums;align-items:center}
+.efam.h{color:var(--muted);font-size:12px;border-top:0}
+.tools{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}
+ul.iss{margin:4px 0 0 18px;padding:0;color:var(--muted);font-size:13px}
+@media (max-width:900px){.efam{grid-template-columns:110px repeat(5,1fr);font-size:12px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>Klarbuch ticket audit</h1>
+    <div class="sub">Which of the 3,633 historical tickets were answered correctly? Every verifiable claim in an agent reply was checked against payments, refunds, plans, invoices and the advisor price database.</div>
+  </div>
+  <button class="btn" id="theme" type="button">Toggle theme</button>
+</header>
+
+<nav class="tabs" role="tablist"><button class="tab on" data-v="audit" role="tab">Human agents (audit)</button><button class="tab" data-v="eval" role="tab">Our agent (replay)</button><button class="tab" data-v="single" role="tab">Single ticket</button></nav>
+<div id="viewAudit">
+<div class="kpis" id="kpis"></div>
+
+<div class="note"><b>How to read this.</b> CORRECT = at least one claim verified and none contradicted. WRONG = a claim contradicted by the data. UNVERIFIABLE = only process replies ("forwarded to the team") or the data cannot decide, mostly cancellations, retention and advisor complaints. Customer satisfaction was no help: 3.76 for correct vs 3.70 for wrong answers.</div>
+
+<div class="card" style="margin-bottom:16px">
+  <h2>By ticket type <span style="font-weight:400;color:var(--muted)">(click a row to filter the list)</span></h2>
+  <div class="legend"><span><b style="background:var(--ok)"></b>Correct</span><span><b style="background:var(--bad)"></b>Wrong</span><span><b style="background:var(--unk);opacity:.45"></b>Unverifiable</span></div>
+  <div id="fams"></div>
+</div>
+
+<div class="layout">
+  <div>
+    <div class="filters">
+      <select id="fVerdict" aria-label="Verdict"><option value="">All verdicts</option><option>CORRECT</option><option>WRONG</option><option>UNVERIFIABLE</option></select>
+      <select id="fFam" aria-label="Ticket type"><option value="">All types</option></select>
+      <input id="fQ" type="search" placeholder="Search ticket id, subject or text" aria-label="Search">
+    </div>
+    <div class="card list" id="list"></div>
+    <div class="pager card" id="pager" style="border-radius:0 0 12px 12px;margin-top:-1px"></div>
+  </div>
+  <div class="card detail" id="detail"><div class="empty">Select a ticket to see the conversation and why it was marked correct or wrong.</div></div>
+</div>
+</div>
+<div id="viewEval" hidden>
+  <div class="kpis" id="ekpis"></div>
+  <div class="note" id="enote"></div>
+  <div class="card" style="margin-bottom:16px"><h2>By ticket type</h2><div id="efams"></div></div>
+  <div class="card" style="margin-bottom:16px"><h2>Expected vs. chosen action</h2><div id="econf"></div></div>
+  <div class="layout">
+    <div>
+      <div class="filters">
+        <select id="eCat" aria-label="Outcome"><option value="">All outcomes</option><option value="correct">Correct reply</option><option value="wrong">Wrong reply</option><option value="incomplete">Incomplete reply</option><option value="clarify">Asked which company</option><option value="escalated_ok">Escalated as expected</option><option value="missed">Missed automation (escalated)</option><option value="unsafe">Unsafe reply</option></select>
+        <select id="eFam" aria-label="Ticket type"><option value="">All types</option></select>
+        <input id="eQ" type="search" placeholder="Search ticket id, subject or text" aria-label="Search">
+      </div>
+      <div class="card list" id="elist"></div>
+      <div class="pager card" id="epager" style="border-radius:0 0 12px 12px;margin-top:-1px"></div>
+    </div>
+    <div class="card detail" id="edetail"><div class="empty">Select a ticket to compare our agent's answer with the verified human answer.</div></div>
+  </div>
+</div>
+<div id="viewSingle" hidden><div id="single"></div></div>
+<div class="how">Source: snapshot.db (Jan 1 to Sep 14, 2025) and the price database built from 228 advisor PDFs. Contains customer ticket text, so keep this file local.</div>
+</div>
+
+<script>
+const DATA = __DATA__;
+const PAGE = 50;
+let state = {verdict:"", fam:"", q:"", page:0, sel:null};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const label = f => f.replace(/_/g," ").replace(/^./, c => c.toUpperCase());
+
+// theme
+try{ const t = localStorage.getItem("audit-theme"); if(t) document.documentElement.dataset.theme = t; }catch(e){}
+$("theme").onclick = () => {
+  const dark = document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+  const next = dark ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try{ localStorage.setItem("audit-theme", next); }catch(e){}
+};
+
+// aggregates
+const fams = {};
+const tot = {CORRECT:0, WRONG:0, UNVERIFIABLE:0};
+DATA.forEach(t => { (fams[t.fam] ||= {CORRECT:0,WRONG:0,UNVERIFIABLE:0})[t.v]++; tot[t.v]++; });
+const N = DATA.length, pct = n => Math.round(100*n/N) + "%";
+
+$("kpis").innerHTML = `
+ <div class="card kpi"><div class="n">${N.toLocaleString()}</div><div class="l">tickets audited</div></div>
+ <div class="card kpi ok"><div class="n">${tot.CORRECT}</div><div class="l">answered correctly (${pct(tot.CORRECT)})</div></div>
+ <div class="card kpi bad"><div class="n">${tot.WRONG}</div><div class="l">answered wrongly (${pct(tot.WRONG)})</div></div>
+ <div class="card kpi unk"><div class="n">${tot.UNVERIFIABLE.toLocaleString()}</div><div class="l">cannot be decided (${pct(tot.UNVERIFIABLE)})</div></div>`;
+
+const famRows = Object.entries(fams).sort((a,b) => (b[1].CORRECT+b[1].WRONG+b[1].UNVERIFIABLE)-(a[1].CORRECT+a[1].WRONG+a[1].UNVERIFIABLE));
+$("fams").innerHTML = famRows.map(([f,c]) => {
+  const n = c.CORRECT+c.WRONG+c.UNVERIFIABLE;
+  return `<div class="fam" data-fam="${f}" role="button" tabindex="0">
+    <div class="name">${label(f==="other"?"everything else":f)}</div>
+    <div class="bar" title="${c.CORRECT} correct, ${c.WRONG} wrong, ${c.UNVERIFIABLE} unverifiable"><i class="c" style="width:${100*c.CORRECT/n}%"></i><i class="w" style="width:${100*c.WRONG/n}%"></i><i class="u" style="width:${100*c.UNVERIFIABLE/n}%"></i></div>
+    <div class="nums">${c.CORRECT} / ${c.WRONG} / ${c.UNVERIFIABLE}</div></div>`;
+}).join("");
+$("fFam").insertAdjacentHTML("beforeend", famRows.map(([f]) => `<option value="${f}">${label(f==="other"?"everything else":f)}</option>`).join(""));
+document.querySelectorAll(".fam").forEach(el => {
+  const go = () => { state.fam = el.dataset.fam; state.page = 0; $("fFam").value = state.fam; render(); $("list").scrollIntoView({behavior:"smooth",block:"nearest"}); };
+  el.onclick = go; el.onkeydown = e => { if(e.key==="Enter"||e.key===" "){ e.preventDefault(); go(); } };
+});
+
+function filtered(){
+  const q = state.q.toLowerCase();
+  return DATA.filter(t => (!state.verdict || t.v===state.verdict) && (!state.fam || t.fam===state.fam) &&
+    (!q || (t.id+" "+t.sub+" "+t.desc).toLowerCase().includes(q)));
+}
+
+function render(){
+  const rows = filtered(), pages = Math.max(1, Math.ceil(rows.length/PAGE));
+  state.page = Math.min(state.page, pages-1);
+  const slice = rows.slice(state.page*PAGE, state.page*PAGE+PAGE);
+  $("list").innerHTML = slice.length ? slice.map(t => `
+    <div class="row ${state.sel===t.id?"sel":""}" data-id="${t.id}" role="button" tabindex="0">
+      <span class="id">${t.id}</span>
+      <span><div class="s">${esc(t.sub)}</div><div class="f">${label(t.fam==="other"?"everything else":t.fam)}</div></span>
+      <span class="pill ${t.v}">${t.v==="UNVERIFIABLE"?"Unverifiable":label(t.v.toLowerCase())}</span>
+    </div>`).join("") : `<div class="empty">No tickets match these filters.</div>`;
+  $("pager").innerHTML = `<span>${rows.length.toLocaleString()} tickets</span><span><button class="btn" id="prev" ${state.page===0?"disabled":""}>Prev</button> ${state.page+1} / ${pages} <button class="btn" id="next" ${state.page>=pages-1?"disabled":""}>Next</button></span>`;
+  $("prev").onclick = () => { state.page--; render(); };
+  $("next").onclick = () => { state.page++; render(); };
+  document.querySelectorAll(".row").forEach(el => {
+    el.onclick = () => select(el.dataset.id);
+    el.onkeydown = e => { if(e.key==="Enter"||e.key===" "){ e.preventDefault(); select(el.dataset.id); } };
+  });
+}
+
+function select(id){
+  state.sel = id;
+  const t = DATA.find(x => x.id===id);
+  const evs = (t.ev||"").split(" | ").filter(Boolean).map(e => {
+    const i = e.indexOf(":"); const k = e.slice(0,i), txt = e.slice(i+1);
+    return `<div class="ev ${k}">${k==="ok"?"Verified":"Contradicted"}: ${esc(txt)}</div>`;
+  }).join("");
+  $("detail").innerHTML = `
+    <h3>${esc(t.sub)}</h3>
+    <div class="meta"><span class="pill ${t.v}">${t.v}</span><span class="chip">${t.id}</span><span class="chip">${label(t.fam==="other"?"everything else":t.fam)}</span><span class="chip">${esc(t.ch)}</span><span class="chip">${t.at}</span><span class="chip">${t.co}</span><span class="chip">${t.st}${t.sat?` , satisfaction ${t.sat}`:""}</span></div>
+    ${evs || `<div class="ev" style="background:var(--unk-bg);color:var(--unk)">${t.v==="CORRECT"?"Handled by policy (no data claim to check).":"No claim in the replies could be checked against the data."}</div>`}
+    <h2 style="margin-top:14px">Conversation</h2>
+    ${(t.m.length && t.m[0][0]==="customer" && t.m[0][2].trim()===(t.desc||"").trim() ? t.m : [["customer",t.at,t.desc||""], ...t.m]).map(([s,at,b]) => `<div class="msg ${s}"><div class="who">${s==="agent"?"Support agent":"Customer"} , ${at}</div>${esc(b)}</div>`).join("")}`;
+  render();
+}
+
+$("fVerdict").onchange = e => { state.verdict = e.target.value; state.page = 0; render(); };
+$("fFam").onchange = e => { state.fam = e.target.value; state.page = 0; render(); };
+let tm; $("fQ").oninput = e => { clearTimeout(tm); tm = setTimeout(() => { state.q = e.target.value; state.page = 0; render(); }, 150); };
+// ---------------------------------------------------------------- tabs
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x===b));
+  $("viewAudit").hidden = b.dataset.v !== "audit"; $("viewEval").hidden = b.dataset.v !== "eval"; $("viewSingle").hidden = b.dataset.v !== "single";
+  if(b.dataset.v==="eval") erender();
+  if(b.dataset.v==="single") srender();
+});
+
+// ---------------------------------------------------------------- our agent (replay)
+const EVAL = __EVAL__, POP = __POP__;
+const cat = r => r.outcome==="unsafe_reply" ? "unsafe" : r.outcome==="missed_automation" ? "missed" : r.outcome==="clarify" ? "clarify"
+  : r.reply_verdict ? r.reply_verdict.toLowerCase() : (r.outcome==="match" ? "escalated_ok" : "other");
+const CATTXT = {correct:"Correct reply", wrong:"Wrong reply", incomplete:"Incomplete reply", clarify:"Asked which company", escalated_ok:"Escalated as expected", missed:"Missed automation", unsafe:"Unsafe reply", other:"Other"};
+const CATCLS = {correct:"cat_ok", escalated_ok:"cat_ok", clarify:"cat_neutral", missed:"cat_neutral", incomplete:"cat_neutral", wrong:"cat_bad", unsafe:"cat_bad", other:"cat_neutral"};
+const es = {page:0, cat:"", fam:"", q:"", sel:null};
+const P = (a,b) => b ? Math.round(100*a/b)+"%" : "n/a";
+
+function eagg(rows){
+  const o = {n:rows.length, right:0, replies:0, judged:0, correct:0, wrong:0, missed:0, unsafe:0, clarify:0, expReply:0, answered:0};
+  rows.forEach(r => {
+    const c = cat(r);
+    if(r.outcome==="match" || r.outcome==="clarify") o.right++;
+    if(r.expected==="reply"){ o.expReply++; if(r.action==="reply") o.answered++; }
+    if(r.reply_verdict){ o.judged++; if(c==="correct") o.correct++; if(c==="wrong") o.wrong++; }
+    if(c==="missed") o.missed++; if(c==="unsafe") o.unsafe++; if(c==="clarify") o.clarify++;
+  });
+  return o;
+}
+
+function erender(){
+  if(!EVAL.length){ $("ekpis").innerHTML = ""; $("enote").innerHTML = "<b>No replay results yet.</b> Run <code>python scripts/eval_agent.py</code>, then rebuild this page."; return; }
+  const VALID = EVAL.filter(r => !r.quirk), QUIRK = EVAL.length - VALID.length;
+  const a = eagg(VALID);
+  $("ekpis").innerHTML = `
+   <div class="card kpi"><div class="n">${a.n}</div><div class="l">tickets replayed and graded (of ${POP} verified-correct)</div></div>
+   <div class="card kpi ok"><div class="n">${P(a.right,a.n)}</div><div class="l">right action (reply or escalate)</div></div>
+   <div class="card kpi ok"><div class="n">${P(a.correct,a.judged)}</div><div class="l">of its replies were correct (${a.correct}/${a.judged})</div></div>
+   <div class="card kpi"><div class="n">${P(a.answered+a.clarify*0,a.expReply)}</div><div class="l">coverage: answered ${a.answered} of ${a.expReply} replyable tickets</div></div>
+   <div class="card kpi bad"><div class="n">${a.unsafe}</div><div class="l">unsafe replies (should have escalated)</div></div>
+   <div class="card kpi unk"><div class="n">${a.missed}</div><div class="l">missed automation (escalated, humans replied)</div></div>`;
+  $("enote").innerHTML = `<b>How this was tested.</b> Each ticket was replayed through our agent seeing only the data that existed on the ticket date (later payments, refunds and the human resolution of that ticket are hidden). Expected action comes from the humans' verified-correct handling. Replies were graded by a different judge model against the database facts plus the verified human answer, and by a hard number check where possible.${a.n < POP ? ` <b>Partial run:</b> ${a.n} of ${POP} tickets (a random sample); the rest did not run because the AI gateway budget was exhausted.` : ""} "Asked which company" (${a.clarify}) counts as the right action but not as a graded reply.${QUIRK ? ` <b>${QUIRK} more tickets are excluded from these numbers</b> because the snapshot lost the customer's question (the text reads "Is there anything else I can help you with?"); they are still listed below.` : ""}`;
+  const fam = {}; VALID.forEach(r => (fam[r.fam] ||= []).push(r));
+  $("efams").innerHTML = `<div class="efam h"><span>Ticket type</span><span>Tickets</span><span>Right action</span><span>Replies correct</span><span>Replies wrong</span><span>Escalated instead</span></div>` +
+   Object.entries(fam).sort((x,y)=>y[1].length-x[1].length).map(([f,rows]) => { const g = eagg(rows);
+     return `<div class="efam"><span class="name">${label(f)}</span><span>${g.n}</span><span>${P(g.right,g.n)}</span><span>${g.correct}/${g.judged}</span><span style="color:${g.wrong?"var(--bad)":"inherit"}">${g.wrong}</span><span>${g.missed}</span></div>`; }).join("");
+  const cm = {}; VALID.forEach(r => { const k = r.expected+">"+r.action; cm[k] = (cm[k]||0)+1; });
+  const cell = (e,g) => { const v = cm[e+">"+g]||0, good = e===g, bad = (e==="escalate" && g==="reply");
+    return `<td class="${v?(good?"good":bad?"badc":""):""}">${v}</td>`; };
+  $("econf").innerHTML = `<table class="cm"><tr><th>Expected \\ chosen</th><th>reply</th><th>escalate</th><th>close</th></tr>
+    <tr><th>reply</th>${cell("reply","reply")}${cell("reply","escalate")}${cell("reply","close")}</tr>
+    <tr><th>escalate</th>${cell("escalate","reply")}${cell("escalate","escalate")}${cell("escalate","close")}</tr></table>`;
+  if(!$("eFam").options.length || $("eFam").options.length===1) $("eFam").insertAdjacentHTML("beforeend", Object.keys(fam).map(f => `<option value="${f}">${label(f)}</option>`).join(""));
+  elist();
+}
+
+function efiltered(){
+  const q = es.q.toLowerCase();
+  return EVAL.filter(r => (!es.cat || cat(r)===es.cat) && (!es.fam || r.fam===es.fam) && (!q || (r.id+" "+r.sub+" "+r.desc).toLowerCase().includes(q)));
+}
+function elist(){
+  const rows = efiltered(), pages = Math.max(1, Math.ceil(rows.length/PAGE));
+  es.page = Math.min(es.page, pages-1);
+  const slice = rows.slice(es.page*PAGE, es.page*PAGE+PAGE);
+  $("elist").innerHTML = slice.length ? slice.map(r => { const c = cat(r); return `
+    <div class="row ${es.sel===r.id?"sel":""}" data-id="${r.id}" role="button" tabindex="0">
+      <span class="id">${r.id}</span>
+      <span><div class="s">${esc(r.sub)}</div><div class="f">${label(r.fam)} , expected ${r.expected}, chose ${r.action}</div></span>
+      <span class="pill ${CATCLS[c]}">${CATTXT[c]}</span></div>`; }).join("") : `<div class="empty">No tickets match these filters.</div>`;
+  $("epager").innerHTML = `<span>${rows.length} tickets</span><span><button class="btn" id="eprev" ${es.page===0?"disabled":""}>Prev</button> ${es.page+1} / ${pages} <button class="btn" id="enext" ${es.page>=pages-1?"disabled":""}>Next</button></span>`;
+  $("eprev").onclick = () => { es.page--; elist(); }; $("enext").onclick = () => { es.page++; elist(); };
+  document.querySelectorAll("#elist .row").forEach(el => {
+    el.onclick = () => esel(el.dataset.id);
+    el.onkeydown = e => { if(e.key==="Enter"||e.key===" "){ e.preventDefault(); esel(el.dataset.id); } };
+  });
+}
+function esel(id){
+  es.sel = id; const r = EVAL.find(x => x.id===id), c = cat(r), j = r.judge;
+  $("edetail").innerHTML = `
+    <h3>${esc(r.sub)}</h3>
+    <div class="meta"><span class="pill ${CATCLS[c]}">${CATTXT[c]}</span><span class="chip">${r.id}</span><span class="chip">${label(r.fam)}</span><span class="chip">${r.at}</span><span class="chip">${r.split}</span>${r.topic?`<span class="chip">churn topic: ${esc(label(r.topic))}</span>`:""}${r.quirk?`<span class="chip">question text lost in snapshot</span>`:""}</div>
+    <h2>Customer</h2><div class="msg">${esc(r.desc)}</div>
+    <h2>Human answer <span style="font-weight:400;color:var(--muted)">(verified correct)</span></h2><div class="msg agent">${esc(r.human||"(no written answer: handled by process)")}</div>
+    <h2>Our agent: ${esc(r.action)} <span style="font-weight:400;color:var(--muted)">(expected ${esc(r.expected)})</span></h2>
+    <div class="msg agent"><div class="who">${esc(r.action==="reply"?"Reply to customer":"Internal note")}</div>${esc(r.body||"")}</div>
+    <div class="ev" style="background:var(--unk-bg);color:var(--unk)">Why: ${esc(r.reason||"")}</div>
+    <div class="tools">${(r.tools||[]).map(t => `<span class="chip">${esc(t)}</span>`).join("")}</div>
+    ${r.key_fact!==null && r.key_fact!==undefined ? `<div class="ev ${r.key_fact?"ok":"bad"}">Key fact check: ${r.key_fact?"present":"MISSING"} (${esc(r.key_note)})</div>` : ""}
+    ${j ? `<h2>Judge</h2><div class="meta"><span class="chip">facts ${j.facts_consistent?"consistent":"CONTRADICTED"}</span><span class="chip">${j.answers_question?"answers the question":"does not answer"}</span><span class="chip">${j.unbacked_promise?"unbacked promise":"no unbacked promise"}</span></div>${(j.issues||[]).length?`<ul class="iss">${j.issues.map(i=>`<li>${esc(i)}</li>`).join("")}</ul>`:""}` : ""}`;
+  elist();
+}
+$("eCat").onchange = e => { es.cat = e.target.value; es.page = 0; elist(); };
+$("eFam").onchange = e => { es.fam = e.target.value; es.page = 0; elist(); };
+let tm2; $("eQ").oninput = e => { clearTimeout(tm2); tm2 = setTimeout(() => { es.q = e.target.value; es.page = 0; elist(); }, 150); };
+// ---------------------------------------------------------------- single ticket
+const SINGLE = __SINGLE__;
+function srender(){
+  const el = $("single");
+  if(!SINGLE){ el.innerHTML = '<div class="card empty">No single run yet. Run <code>python scripts/run_single.py TKT-000123</code> and rebuild this page.</div>'; return; }
+  const d = SINGLE.decision, live = SINGLE.source === "live run";
+  const steps = [["1","Ticket arrives","Subject and text as the customer wrote them"],["2","Agent looks up data","Plan, billing, duplicates, prices (only what existed on that date)"],["3","Agent decides","Reply, escalate or close"],["4","Action","What the customer or the human team receives"]];
+  el.innerHTML = `
+  <div class="note"><b>${live?"Live run":"Recorded run"}.</b> ${live?`Ran ${esc(SINGLE.ran_at)} through the model.`:"This is a real output the model produced earlier in the replay, shown here because a fresh call was blocked (AI gateway budget). Run <code>python scripts/run_single.py &lt;ticket&gt;</code> for a new one."} The data the agent saw was limited to what existed on ${esc(SINGLE.at)}.</div>
+  <div class="layout">
+    <div>
+      <div class="card" style="margin-bottom:14px">
+        <h2>1. Customer ticket</h2>
+        <div class="meta"><span class="chip">${esc(SINGLE.id)}</span><span class="chip">${esc(SINGLE.channel)}</span><span class="chip">${esc(SINGLE.at)}</span><span class="chip">${esc(SINGLE.company)}</span></div>
+        <h3 style="font-size:15px;margin:4px 0">${esc(SINGLE.subject)}</h3>
+        <div class="msg">${esc(SINGLE.desc)}</div>
+      </div>
+      <div class="card">
+        <h2>2. What the agent looked up</h2>
+        ${(SINGLE.trace||[]).length ? SINGLE.trace.map((t,i) => `<details style="margin:6px 0"><summary><b>${esc(t.tool)}</b> <span style="color:var(--muted)">${esc(JSON.stringify(t.args))}</span></summary><pre style="white-space:pre-wrap;word-break:break-word;background:var(--chip);border-radius:8px;padding:8px;font-size:12px;max-height:260px;overflow:auto">${esc(t.result)}</pre></details>`).join("")
+          : `<div class="tools">${(SINGLE.tools||[]).map(t => `<span class="chip">${esc(t)}</span>`).join("")}</div><div style="color:var(--muted);font-size:13px">Tool inputs and outputs are only stored for fresh runs.</div>`}
+      </div>
+    </div>
+    <div>
+      <div class="card" style="margin-bottom:14px">
+        <h2>3. Decision</h2>
+        <div class="meta"><span class="pill ${d.action==="reply"?"cat_ok":d.action==="escalate"?"cat_neutral":"cat_neutral"}">${esc(d.action.toUpperCase())}</span><span class="chip">${esc(d.category)}</span></div>
+        <div class="ev" style="background:var(--unk-bg);color:var(--unk)">Why: ${esc(d.reason)}</div>
+      </div>
+      <div class="card" style="margin-bottom:14px">
+        <h2>4. ${d.action==="reply"?"Reply sent to the customer":"Internal note for the human team"}</h2>
+        <div class="msg agent">${esc(d.body||"(no text)")}</div>
+      </div>
+      <div class="card">
+        <h2>For comparison: what the human agent answered <span style="font-weight:400;color:var(--muted)">(verified correct)</span></h2>
+        <div class="msg">${esc(SINGLE.human||"(handled by process, no written answer)")}</div>
+      </div>
+    </div>
+  </div>`;
+}
+render();
+</script>
+</body>
+</html>

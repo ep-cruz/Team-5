@@ -50,10 +50,17 @@ def lookup(company_id: str, service: str, date: str = "") -> dict:
         if not code:
             return {"status": "service_not_recognised", "instruction": "Ask the customer which service, or escalate."}
         svc = con.execute("select name from services where service_code=?", (code,)).fetchone()[0]
-        doc = con.execute(
-            "select * from price_documents where advisor_id=? and status='current' order by valid_from desc limit 1",
-            (co["advisor_id"],),
-        ).fetchone()
+        if date:  # replay: the newest usable list that already existed on that date (never an outdated/unmatched one)
+            doc = con.execute(
+                "select * from price_documents where advisor_id=? and doc_type='price_list' and status in ('current','superseded') "
+                "and valid_from<=? order by valid_from desc limit 1",
+                (co["advisor_id"], date[:10]),
+            ).fetchone()
+        else:
+            doc = con.execute(
+                "select * from price_documents where advisor_id=? and status='current' order by valid_from desc limit 1",
+                (co["advisor_id"],),
+            ).fetchone()
         if not doc:
             return {
                 "status": "no_current_price_list", "service_code": code, "service": svc, "advisor_id": co["advisor_id"],

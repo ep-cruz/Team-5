@@ -113,6 +113,7 @@ def decide(view: dict, max_turns: int = 8) -> dict:
         {"role": "user", "content": "<ticket>\n" + _ticket_text(view) + "\n</ticket>"},
     ]
     tools = [to_openai_tool(t) for t in TOOL_SCHEMAS + [DECISION_TOOL]]
+    used, trace = [], []
     for _ in range(max_turns):
         msg = _llm.chat(messages, tools=tools, max_tokens=2500)
         calls = msg.get("tool_calls") or []
@@ -126,8 +127,12 @@ def decide(view: dict, max_turns: int = 8) -> dict:
                 d.setdefault("body", "")
                 d.setdefault("category", "other")
                 d.setdefault("reason", "")
+                d["_tools"] = used
+                d["_trace"] = trace
                 return d
         for c in calls:
+            used.append(c["function"]["name"])
             out = run_tool(c["function"]["name"], parse_args(c["function"]["arguments"]))
+            trace.append({"tool": c["function"]["name"], "args": parse_args(c["function"]["arguments"]), "result": out[:1500]})
             messages.append({"role": "tool", "tool_call_id": c["id"], "content": out})
-    return {"action": "escalate", "category": "other", "body": "Agent did not finish; needs a human.", "reason": "max_turns"}
+    return {"action": "escalate", "category": "other", "body": "Agent did not finish; needs a human.", "reason": "max_turns", "_tools": used}

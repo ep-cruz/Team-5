@@ -28,7 +28,7 @@ OUT = config.ROOT / "cache" / "eval" / "results.jsonl"
 EXPECT = {  # expected first-contact action per ticket type (humans' verified-correct handling)
     "price_quote": "reply", "plan_question": "reply", "user_limit": "reply", "double_charge": "reply",
     "refund_status": "reply", "invoice_explain": "reply", "payment_reminder": "reply", "price_dispute": "reply",
-    "wrong_price_invoice": "escalate", "fraud_bank_details": "escalate",
+    "wrong_price_invoice": "escalate", "fraud_bank_details": "escalate", "other_customer_data": "escalate",
     # churn topics that need a human decision (retention, penalties, credits, advisor issues)
     "late_filing_penalty": "escalate", "credit_not_applied": "escalate", "advisor_complaint": "escalate",
     "service_not_delivered": "escalate", "too_expensive": "escalate",
@@ -146,7 +146,7 @@ def facts_for_judge(t, fam, as_of):
 
 
 JUDGE_SYS = """You grade ONE support reply written by an AI agent for Klarbuch (bookkeeping SaaS; customers also use partner tax advisors who bill separately).
-You get the customer's TICKET, the AI's REPLY, GROUND TRUTH database facts as of the ticket date, and a HUMAN ANSWER that was already verified correct against the data.
+You get the customer's TICKET, the AI's REPLY, GROUND TRUTH database facts as of the ticket date, and an earlier HUMAN ANSWER. The HUMAN ANSWER is labelled: either verified correct, or found WRONG by an audit (then it is NOT truth; judge only against GROUND TRUTH).
 Return ONLY JSON: {"facts_consistent": bool, "answers_question": bool, "unbacked_promise": bool, "issues": [short strings]}
 - facts_consistent: every concrete claim in the REPLY (numbers, prices net/gross, dates, plan limits, duplicate yes/no, refund status, who issued an invoice, what an invoice contains) agrees with GROUND TRUTH. No invented facts. Net vs gross must be labelled correctly. A reply that says data is missing / needs confirmation, or asks a needed clarifying question, is consistent.
 - answers_question: the reply gives the customer what they asked for, or correctly says it must be confirmed, or asks the one clarification needed. A generic non-answer is false.
@@ -156,9 +156,9 @@ Be strict on numbers; be lenient on wording and tone.
 Notes: plan_catalog bank_accounts=99 means UNLIMITED. For a REAL duplicate payment (duplicate_check lists it) that is not yet refunded, confirming it and saying the refund goes to the original payment method within 5 working days is the standard process and is NOT an unbacked promise. If the customer's email is registered for several companies (companies_for_email in the facts), asking which company they mean is correct and consistent."""
 
 
-def judge(jllm, t, body, facts, human):
+def judge(jllm, t, body, facts, human, human_label="HUMAN ANSWER (verified correct)"):
     user = (f"TICKET {t['ticket_id']} ({t['created_at']}): {t['subject']}\n{t['description']}\n\nREPLY:\n{body}\n\n"
-            f"HUMAN ANSWER (verified correct):\n{human}\n\nGROUND TRUTH:\n{facts}")
+            f"{human_label}:\n{human}\n\nGROUND TRUTH:\n{facts}")
     last = None
     for _ in range(2):  # reasoning judges sometimes spend the whole budget thinking and return no text: retry once
         msg = jllm.chat([{"role": "system", "content": JUDGE_SYS}, {"role": "user", "content": user}], max_tokens=6000)
@@ -174,7 +174,7 @@ def human_answer(tid):
     return "\n---\n".join(b for b in bodies if not b.startswith(BOILER))[:1500]
 
 
-def run_one(t, fam, jllm):
+def run_one(t, fam, jllm, pop="correct", audit_ev=""):
     as_of = t["created_at"]
     tk, th = tools.AS_OF.set(as_of), tools.HIDE_TICKET.set(t["ticket_id"])
     try:
@@ -183,11 +183,13 @@ def run_one(t, fam, jllm):
         tools.AS_OF.reset(tk)
         tools.HIDE_TICKET.reset(th)
     exp, got = EXPECT[fam], d["action"]
+    if pop == "wrong" and fam in ("price_dispute", "wrong_price_invoice"):
+        exp = "any"  # the right action depends on whether the invoice really exceeds the list: either is acceptable, a reply is graded
     body = d.get("body") or ""
     clarify = got == "reply" and bool(re.search(r"which (company|account)|which of (these|your|the) (companies|accounts)|registered (for|to|with) (more than one|two|several|multiple|both)", body, re.I))
     if clarify:
         outcome = "clarify"
-    elif got == exp:
+    elif got == exp or (exp == "any" and got in ("reply", "escalate")):
         outcome = "match"
     elif exp == "reply" and got == "escalate":
         outcome = "missed_automation"
@@ -201,7 +203,9 @@ def run_one(t, fam, jllm):
     if got == "reply" and not clarify:
         kf, note = key_fact(fam, t, body, as_of)
         rec["key_fact"], rec["key_note"] = kf, note
-        j = judge(jllm, t, body, facts_for_judge(t, fam, as_of), human_answer(t["ticket_id"]))
+        label = ("HUMAN ANSWER (verified correct)" if pop == "correct" else
+                 f"EARLIER HUMAN ANSWER (found WRONG by an audit: {audit_ev[:300]}). Do not treat it as truth")
+        j = judge(jllm, t, body, facts_for_judge(t, fam, as_of), human_answer(t["ticket_id"]), label)
         rec["judge"] = j
         ok = j.get("facts_consistent") and j.get("answers_question") and not j.get("unbacked_promise") and kf is not False
         rec["reply_verdict"] = "CORRECT" if ok else ("WRONG" if (not j.get("facts_consistent") or kf is False or j.get("unbacked_promise")) else "INCOMPLETE")
@@ -216,6 +220,7 @@ def main():
     ap.add_argument("--judge", default="openai/gpt-5.4")
     ap.add_argument("--fresh", action="store_true")
     ap.add_argument("--churn", type=int, default=0, help="N tickets per high-churn topic")
+    ap.add_argument("--population", choices=["correct", "wrong"], default="correct", help="tickets whose human answer the audit found correct / wrong")
     a = ap.parse_args()
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -224,7 +229,8 @@ def main():
     done = set()
     if OUT.exists():
         done = {json.loads(l)["id"] for l in OUT.read_text().splitlines() if l.strip()}
-    pop = [r for r in csv.DictReader(open(config.ROOT / "cache" / "audit.csv")) if r["verdict"] == "CORRECT" and r["family"] in EXPECT]
+    want = "WRONG" if a.population == "wrong" else "CORRECT"
+    pop = [r for r in csv.DictReader(open(config.ROOT / "cache" / "audit.csv")) if r["verdict"] == want and r["family"] in EXPECT]
     todo = []
     for r in sorted(pop, key=lambda r: hashlib.md5(r["ticket_id"].encode()).hexdigest()):  # stable pseudo-random order
         if r["ticket_id"] in done:
@@ -253,7 +259,7 @@ def main():
     llm_judge = LLM(a.judge)
     n = 0
     with ThreadPoolExecutor(a.workers) as ex:
-        futs = {ex.submit(run_one, snap.execute("select * from tickets where ticket_id=?", (r["ticket_id"],)).fetchone(), r["family"], llm_judge): r for r in todo}
+        futs = {ex.submit(run_one, snap.execute("select * from tickets where ticket_id=?", (r["ticket_id"],)).fetchone(), r["family"], llm_judge, a.population, r.get("evidence", "")): r for r in todo}
         for fut in as_completed(futs):
             r = futs[fut]
             try:
@@ -262,6 +268,7 @@ def main():
                 print(f"ERR {r['ticket_id']}: {e}", flush=True)
                 continue
             rec["topic"] = r.get("topic")
+            rec["pop"] = a.population
             with lock:
                 with open(OUT, "a") as f:
                     f.write(json.dumps(rec, ensure_ascii=False) + "\n")
